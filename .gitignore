@@ -1,0 +1,28 @@
+# Python bytecode (Sampah eksekusi)
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Environment Variables (SANGAT PENTING: JANGAN SAMPAI LOLOS)
+.env
+.env.local
+.env.*
+
+# Virtual Environments
+venv/
+env/
+.venv/
+clawenv/
+
+# IDE & Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS Metadata
+.DS_Store
+Thumbs.db
+
+# OpenClaw specific (jika ada folder workspace lokal)
+.openclaw/
