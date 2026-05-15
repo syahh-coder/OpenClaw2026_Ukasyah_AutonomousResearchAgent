@@ -1,0 +1,7 @@
+fastapi
+uvicorn
+langgraph
+langchain-openai
+google-search-results
+kaggle
+python-dotenv
