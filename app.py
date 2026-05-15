@@ -16,7 +16,7 @@ app = FastAPI(
     title="Autonomous Research Agent API",
     description=(
         "Multi-agent research system using LangGraph + LangChain. "
-        "Integrates SerpAPI (Google Scholar), Kaggle API, and Python REPL training."
+        "LLM: Google Gemini. Integrates SerpAPI (Google Scholar), Kaggle API, and Python REPL training."
     ),
     version="1.1.0",
 )
@@ -45,7 +45,7 @@ def root():
     return {
         "message": "Autonomous Research Agent API is Online!",
         "agents": ["coordinator", "researcher", "coding", "writer"],
-        "integrations": ["OpenAI GPT-4o", "SerpAPI Google Scholar", "Kaggle API", "scikit-learn REPL"],
+        "integrations": ["Google Gemini", "SerpAPI Google Scholar", "Kaggle API", "scikit-learn REPL"],
         "endpoints": {
             "POST /run_lab": "Run full autonomous research pipeline",
             "GET /health": "Health check",
@@ -57,7 +57,9 @@ def root():
 @app.get("/health")
 def health():
     keys = {
-        "openai": bool(os.getenv("OPENAI_API_KEY")),
+        "gemini": bool(
+            os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")
+        ),
         "serpapi": bool(os.getenv("SERPAPI_API_KEY")),
         "kaggle": bool(os.getenv("KAGGLE_USERNAME") and os.getenv("KAGGLE_KEY")),
     }

@@ -1,7 +1,7 @@
 import json
-import operator
-from typing import Annotated, Any, Literal, Sequence
+from typing import Any, Literal, Sequence
 
+from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import (
     AIMessage,
     BaseMessage,
@@ -9,11 +9,11 @@ from langchain_core.messages import (
     SystemMessage,
     ToolMessage,
 )
-from langchain_openai import ChatOpenAI
+from langchain_google_genai import ChatGoogleGenerativeAI
 from langgraph.graph import END, StateGraph
 from langgraph.prebuilt import ToolNode
 
-from config import ACCURACY_THRESHOLD, MAX_RESEARCH_LOOPS, OPENAI_API_KEY
+from config import ACCURACY_THRESHOLD, GEMINI_MODEL, GOOGLE_API_KEY, MAX_RESEARCH_LOOPS
 from tools.code_tools import python_train_evaluate, run_training
 from tools.kaggle_tools import kaggle_dataset_search, search_kaggle_datasets
 from tools.serp_tools import scholar_search
@@ -51,17 +51,22 @@ def _default_state() -> dict[str, Any]:
 # LLM & tool bindings (lazy init so app imports without API key)
 # ---------------------------------------------------------------------------
 
-_llm: ChatOpenAI | None = None
+_llm: BaseChatModel | None = None
 
 
-def get_llm() -> ChatOpenAI:
+def get_llm() -> BaseChatModel:
     global _llm
     if _llm is None:
-        if not OPENAI_API_KEY:
+        if not GOOGLE_API_KEY:
             raise ValueError(
-                "OPENAI_API_KEY is not set. Copy .env.example to .env and add your key."
+                "GOOGLE_API_KEY (or GEMINI_API_KEY) is not set. "
+                "Copy .env.example to .env and add your Google AI Studio key."
             )
-        _llm = ChatOpenAI(model="gpt-4o", temperature=0, api_key=OPENAI_API_KEY)
+        _llm = ChatGoogleGenerativeAI(
+            model=GEMINI_MODEL,
+            temperature=0,
+            google_api_key=GOOGLE_API_KEY,
+        )
     return _llm
 
 
