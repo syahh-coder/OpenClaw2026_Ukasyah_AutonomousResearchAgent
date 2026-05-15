@@ -78,11 +78,17 @@ Menghasilkan draft proposal atau paper penelitian berdasarkan hasil eksplorasi a
 - Mengambil dataset
 - Mengumpulkan referensi
 
-### 3. Writer Agent
+### 3. Coder Agent
+- Menghasilkan kode Machine Learning
+- Menjalankan training model
+- Mengevaluasi performa model
+- Melakukan autonomous experimentation & iteration
+
+### 4. Writer Agent
 - Menyusun hasil penelitian
 - Membuat draft paper/proposal
-- Menghasilkan output akhir
-
+- Menghasilkan laporan Markdown/LaTeX
+- Merangkum hasil eksperimen
 ---
 
 # 🎯 Problem Statement
