@@ -27,7 +27,6 @@ Thumbs.db
 
 
 .langgraph_api/
-outputs/
 venv/
 __pycache__/
 .env
