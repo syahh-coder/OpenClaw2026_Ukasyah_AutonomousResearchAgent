@@ -25,5 +25,9 @@ clawenv/
 .DS_Store
 Thumbs.db
 
-# OpenClaw specific (jika ada folder workspace lokal)
-.openclaw/
+
+.langgraph_api/
+outputs/
+venv/
+__pycache__/
+.env

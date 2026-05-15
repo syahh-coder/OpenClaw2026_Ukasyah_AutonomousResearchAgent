@@ -23,30 +23,28 @@ from tools.writer_tools import generate_research_report
 # State
 # ---------------------------------------------------------------------------
 
-class AgentState(dict):
-    """Typed state container for the research workflow."""
+# graph.py — bagian atas, ganti AgentState dan _default_state
 
+from typing import Annotated
+from typing_extensions import TypedDict
+from langgraph.graph.message import add_messages  # reducer bawaan LangGraph
 
-def _default_state() -> dict[str, Any]:
-    return {
-        "messages": [],
-        "next_agent": "coordinator",
-        "topic": "",
-        "search_keywords": "",
-        "papers": [],
-        "datasets": [],
-        "dataset_found": False,
-        "used_fallback_dataset": False,
-        "training_metrics": {},
-        "accuracy": 0.0,
-        "training_done": False,
-        "report": "",
-        "report_ready": False,
-        "loop_count": 0,
-        "phase": "init",
-    }
-
-
+class AgentState(TypedDict):
+    messages:              Annotated[list, add_messages]  # auto-append, tidak overwrite
+    next_agent:            str
+    topic:                 str
+    search_keywords:       str
+    papers:                list
+    datasets:              list
+    dataset_found:         bool
+    used_fallback_dataset: bool
+    training_metrics:      dict
+    accuracy:              float
+    training_done:         bool
+    report:                str
+    report_ready:          bool
+    loop_count:            int
+    phase:                 str
 # ---------------------------------------------------------------------------
 # LLM & tool bindings (lazy init so app imports without API key)
 # ---------------------------------------------------------------------------
@@ -149,38 +147,29 @@ def coordinator_node(state: dict[str, Any]) -> dict[str, Any]:
     # --- Deterministic autonomous loop (PRD Condition A & B) ---
     if report_ready:
         goto = "end"
-        response_text = "FINISH — Final research report has been generated."
+        response_text = "FINISH — Final report sudah dibuat."
         phase = "done"
     elif loop_count >= MAX_RESEARCH_LOOPS and not dataset_found:
         goto = "end"
-        response_text = (
-            f"FINISH — Max research loops ({MAX_RESEARCH_LOOPS}) reached "
-            "without finding suitable datasets."
-        )
+        response_text = f"FINISH — Max loops ({MAX_RESEARCH_LOOPS}) tanpa dataset."
         phase = "failed"
-    elif not dataset_found or (used_fallback and loop_count < MAX_RESEARCH_LOOPS):
-        goto = "researcher"
-        response_text = (
-            "RESEARCHER — Dataset not validated yet; searching papers and Kaggle datasets."
-        )
-        phase = "research"
+# ← FIX: training_done dicek PERTAMA sebelum dataset check
+    elif training_done and accuracy >= ACCURACY_THRESHOLD:
+        goto = "writer"
+        response_text = f"WRITER — Accuracy {accuracy:.1%} oke, buat report."
+        phase = "writing"
     elif training_done and accuracy < ACCURACY_THRESHOLD and loop_count < MAX_RESEARCH_LOOPS:
         goto = "researcher"
-        response_text = (
-            f"RESEARCHER — Accuracy {accuracy:.1%} < {ACCURACY_THRESHOLD:.0%}; "
-            "search hyperparameter tuning literature."
-        )
+        response_text = f"RESEARCHER — Accuracy {accuracy:.1%} kurang, cari tuning papers."
         phase = "tuning_research"
     elif not training_done and dataset_found:
         goto = "coding"
-        response_text = "CODING — Datasets validated; proceed with model training."
+        response_text = "CODING — Dataset ada, mulai training."
         phase = "training"
-    elif training_done and accuracy >= ACCURACY_THRESHOLD:
-        goto = "writer"
-        response_text = (
-            f"WRITER — Accuracy {accuracy:.1%} meets threshold; generate final report."
-        )
-        phase = "writing"
+    elif not training_done and (not dataset_found or (used_fallback and loop_count < MAX_RESEARCH_LOOPS)):
+        goto = "researcher"
+        response_text = "RESEARCHER — Cari dataset."
+        phase = "research"
     else:
         # LLM fallback routing
         context = (
@@ -310,6 +299,14 @@ def _apply_research_results(
         "used_fallback", False
     )
     loop_count = state.get("loop_count", 0)
+
+    # Gabungkan dengan hasil sebelumnya, jangan replace kalau kosong
+    existing_papers = state.get("papers", [])
+    new_papers = papers if papers else existing_papers  # ← jaga data lama
+
+    existing_datasets = state.get("datasets", [])
+    new_datasets = kaggle_payload.get("datasets", []) or existing_datasets  # ← jaga data lama
+
     if not real_found:
         loop_count += 1
         alt_keywords = f"{query} open dataset benchmark"
@@ -318,16 +315,14 @@ def _apply_research_results(
 
     return {
         "messages": messages,
-        "papers": papers,
-        "datasets": kaggle_payload.get("datasets", []),
+        "papers": new_papers,
+        "datasets": new_datasets,
         "dataset_found": kaggle_payload.get("dataset_found", False),
         "used_fallback_dataset": kaggle_payload.get("used_fallback", False),
         "search_keywords": alt_keywords,
         "loop_count": loop_count,
         "next_agent": "coordinator",
     }
-
-
 # ---------------------------------------------------------------------------
 # Coding node
 # ---------------------------------------------------------------------------
@@ -383,14 +378,14 @@ def coding_node(state: dict[str, Any]) -> dict[str, Any]:
         loop_count += 1
 
     return {
-        "messages": [result_msg],
-        "training_metrics": metrics,
-        "accuracy": metrics["test_accuracy"],
-        "training_done": True,
-        "loop_count": loop_count,
-        "next_agent": "coordinator",
+    "messages": [result_msg],
+    "training_metrics": metrics,
+    "accuracy": metrics["test_accuracy"],
+    "training_done": True,
+    "loop_count": loop_count,
+    "next_agent": "coordinator",
+    # tidak perlu return topic — TypedDict menjaganya otomatis
     }
-
 
 # ---------------------------------------------------------------------------
 # Writer node
@@ -419,7 +414,10 @@ def writer_node(state: dict[str, Any]) -> dict[str, Any]:
     )
     payload = json.loads(raw)
     report = payload.get("full_report", raw)
-
+    print(f"[WRITER] topic='{state.get('topic')}' | "
+          f"papers={len(state.get('papers', []))} | "
+          f"datasets={len(state.get('datasets', []))} | "
+          f"accuracy={state.get('accuracy', 0):.2%}")
     return {
         "messages": [AIMessage(content=f"Final report generated.\n\n{report[:800]}...")],
         "report": report,
@@ -433,11 +431,16 @@ def writer_node(state: dict[str, Any]) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 def route_from_coordinator(state: dict[str, Any]) -> Literal["researcher", "coding", "writer", "end"]:
-    return state.get("next_agent", "end")
-
+    if state.get("report_ready"):
+        return "end"
+    next_agent = state.get("next_agent", "end")
+    if next_agent not in ("researcher", "coding", "writer", "end"):
+        return "end"
+    return next_agent
 
 def get_graph():
-    workflow = StateGraph(dict)
+    workflow = StateGraph(AgentState)  # ← pakai AgentState, bukan dict
+    # ... sisanya sama
 
     workflow.add_node("coordinator", coordinator_node)
     workflow.add_node("researcher", researcher_node)
@@ -468,16 +471,30 @@ research_app = get_graph()
 
 
 def run_research(topic: str) -> dict[str, Any]:
-    """High-level entry point used by FastAPI."""
-    get_llm()  # validate API key before running graph
-    initial = _default_state()
-    initial["topic"] = topic
-    initial["search_keywords"] = topic
-    initial["messages"] = [
-        HumanMessage(content=f"Lakukan riset lengkap secara otonom tentang: {topic}")
-    ]
+    get_llm()
+    
+    initial = {          # ← langsung dict, tidak perlu _default_state()
+        "messages": [HumanMessage(content=f"Lakukan riset lengkap secara otonom tentang: {topic}")],
+        "next_agent": "coordinator",
+        "topic": topic,
+        "search_keywords": topic,
+        "papers": [],
+        "datasets": [],
+        "dataset_found": False,
+        "used_fallback_dataset": False,
+        "training_metrics": {},
+        "accuracy": 0.0,
+        "training_done": False,
+        "report": "",
+        "report_ready": False,
+        "loop_count": 0,
+        "phase": "init",
+    }
 
-    final_state = research_app.invoke(initial)
+    final_state = research_app.invoke(
+        initial,
+        config={"recursion_limit": (MAX_RESEARCH_LOOPS * 3) + 10}
+    )
 
     return {
         "topic": topic,
