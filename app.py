@@ -9,7 +9,7 @@ from dotenv import load_dotenv
 
 from agent import run_research
 from config import OUTPUT_DIR
-
+from fastapi.middleware.cors import CORSMiddleware
 load_dotenv()
 
 app = FastAPI(
@@ -21,6 +21,12 @@ app = FastAPI(
     version="1.1.0",
 )
 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 class LabRequest(BaseModel):
     topic: str = Field(..., min_length=3, example="wine quality classification")
@@ -36,6 +42,8 @@ class LabResponse(BaseModel):
     training_metrics: dict[str, Any]
     papers_count: int
     datasets_count: int
+    papers: list[Any]       # ← tambah
+    datasets: list[Any]
     report: str
     final_message: str
 
@@ -84,6 +92,8 @@ async def handle_research(request: LabRequest):
             training_metrics=result.get("training_metrics", {}),
             papers_count=len(result.get("papers", [])),
             datasets_count=len(result.get("datasets", [])),
+            papers=result.get("papers", []),        # ← tambah
+            datasets=result.get("datasets", []),
             report=result.get("report", ""),
             final_message=final_message,
         )
