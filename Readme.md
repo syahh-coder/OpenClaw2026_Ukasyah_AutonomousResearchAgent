@@ -115,8 +115,9 @@ Pastikan sistem Anda telah memiliki:
 
 - Node.js v20+
 - Python 3.10+
-- Gemini API Key
+- Google Gemini API Key
 - SerpAPI Key
+- Kaggle API Credentials (`KAGGLE_USERNAME` & `KAGGLE_KEY`)
 
 ---
 
@@ -156,8 +157,10 @@ pip install -r requirements.txt
 Buat file `.env`
 
 ```env
-GEMINI_API_KEY=your_gemini_api_key_here
+GOOGLE_API_KEY=your_google_ai_studio_key_here
 SERPAPI_API_KEY=your_serpapi_key_here
+KAGGLE_USERNAME=your_kaggle_username_here
+KAGGLE_KEY=your_kaggle_api_key_here
 ```
 
 ---
