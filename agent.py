@@ -1,4 +1,5 @@
 import json
+import re
 from typing import Any, Literal, Sequence
 
 from langchain_core.language_models.chat_models import BaseChatModel
@@ -470,10 +471,102 @@ def get_graph():
 research_app = get_graph()
 
 
+# ---------------------------------------------------------------------------
+# GenAI Helper: Robust JSON Extraction from LLM Output
+# ---------------------------------------------------------------------------
+
+def _parse_llm_json(response_content: Any) -> dict[str, Any]:
+    """Safely extract and parse JSON from LLM response (string, list of dict parts, or markdown block)."""
+    if isinstance(response_content, list):
+        parts = []
+        for part in response_content:
+            if isinstance(part, dict) and "text" in part:
+                parts.append(str(part["text"]))
+            elif isinstance(part, str):
+                parts.append(part)
+            elif hasattr(part, "text"):
+                parts.append(str(part.text))
+            else:
+                parts.append(str(part))
+        text = " ".join(parts)
+    elif hasattr(response_content, "content"):
+        return _parse_llm_json(response_content.content)
+    else:
+        text = str(response_content)
+    
+    text = text.strip()
+    # Strip markdown code fences if present
+    match = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.DOTALL)
+    if match:
+        json_str = match.group(1)
+    else:
+        # Fallback: search for first { and last }
+        start = text.find("{")
+        end = text.rfind("}")
+        if start != -1 and end != -1 and end > start:
+            json_str = text[start : end + 1]
+        else:
+            json_str = text
+
+    try:
+        return json.loads(json_str)
+    except Exception as err:
+        print(f"[JSON PARSE ERROR] Raw text: {text[:200]} | Error: {err}")
+        return {}
+
+
+# ---------------------------------------------------------------------------
+# GenAI Intent Classification for Initial Input
+# ---------------------------------------------------------------------------
+
+INTENT_LLM_PROMPT = """You are an intelligent router for an Autonomous AI Research Agent.
+Analyze the user's message and determine whether they want to conduct an autonomous research & ML pipeline, or if they are just chatting, greeting, asking a general question, or saying something unrelated.
+
+User Message: "{user_input}"
+
+Respond ONLY with valid JSON in this exact structure:
+{{
+  "intent": "RESEARCH" or "CHAT",
+  "clean_topic": "The extracted clean research topic in English or Indonesian (e.g. 'stunting classification machine learning'), or empty string if CHAT",
+  "chat_reply": "If intent is CHAT, provide a friendly Indonesian response. Explain what you can do (otonom research, paper Scholar, Kaggle dataset, training ML) and suggest providing a specific research topic."
+}}"""
+
+
+def run_lab(user_input: str) -> dict[str, Any]:
+    """Main entry point: uses GenAI model to classify intent and extract topic dynamically."""
+    llm = get_llm()
+    prompt = INTENT_LLM_PROMPT.format(user_input=user_input)
+    response = llm.invoke([HumanMessage(content=prompt)])
+    parsed = _parse_llm_json(response.content)
+    
+    intent = parsed.get("intent", "").upper()
+    print(f"[GENAI INTENT] User Input: '{user_input}' -> Intent: {intent}")
+
+    if intent == "RESEARCH" and parsed.get("clean_topic"):
+        clean_topic = parsed.get("clean_topic", user_input)
+        return run_research(clean_topic)
+    else:
+        reply = parsed.get("chat_reply")
+        if not reply:
+            reply = "Halo! Saya adalah Autonomous Research Agent. Berikan saya topik penelitian atau klasifikasi ML yang ingin Anda teliti (misal: 'stunting classification' atau 'wine quality prediction')."
+        return {
+            "topic": user_input,
+            "phase": "chat",
+            "accuracy": 0.0,
+            "dataset_found": False,
+            "loop_count": 0,
+            "training_metrics": {},
+            "papers": [],
+            "datasets": [],
+            "report": "",
+            "messages": [AIMessage(content=reply)],
+        }
+
+
 def run_research(topic: str) -> dict[str, Any]:
     get_llm()
     
-    initial = {          # ← langsung dict, tidak perlu _default_state()
+    initial = {
         "messages": [HumanMessage(content=f"Lakukan riset lengkap secara otonom tentang: {topic}")],
         "next_agent": "coordinator",
         "topic": topic,
@@ -508,3 +601,196 @@ def run_research(topic: str) -> dict[str, Any]:
         "report": final_state.get("report", ""),
         "messages": final_state.get("messages", []),
     }
+
+
+# ---------------------------------------------------------------------------
+# GenAI Revision & Follow-up Decision Engine
+# ---------------------------------------------------------------------------
+
+REVISION_GENAI_PROMPT = """You are the Senior Research Supervisor and Reasoning Engine.
+The user previously completed an autonomous research pipeline:
+- Topic: "{topic}"
+- Current Model: {model_type}
+- Test Accuracy: {accuracy:.2%}
+- CV Accuracy: {cv_accuracy:.2%}
+- Dataset: {dataset}
+
+Now the user sent this follow-up message: "{revision_request}"
+
+Analyze the user's message using natural language reasoning. Determine what action must be taken:
+1. "CHAT_ONLY": The user is asking a question, making a general comment, or discussing without asking to change/rerun anything (e.g. "kenapa modelnya cuma 1?", "apakah perlu diperbaiki?", "jelaskan akurasinya", "terima kasih").
+2. "REPORT_ONLY": The user wants to change, expand, edit, or fix sections in the written Markdown report without retraining the ML model (e.g. fix conclusion, rewrite abstract, add methodology discussion).
+3. "RETRAIN": The user wants to change, explore, or compare ML models, tune hyperparameters, test multiple algorithms, or change training parameters (e.g. "gunakan 3 model", "bandingkan dengan SVM", "jangan pakai random forest", "coba model lain").
+4. "RESEARCH_AGAIN": The user wants to switch topics entirely or do a brand new research from scratch.
+
+Available models for training: "random_forest", "svm", "gradient_boosting".
+
+Respond ONLY with valid JSON in this exact structure:
+{{
+  "action": "CHAT_ONLY" | "REPORT_ONLY" | "RETRAIN" | "RESEARCH_AGAIN",
+  "reasoning": "Brief explanation of your decision",
+  "chat_answer": "If action is CHAT_ONLY, provide a clear, helpful, and polite answer in Indonesian addressing user's question directly based on context",
+  "retrain_config": {{
+    "models_to_train": ["list of models to train from: random_forest, svm, gradient_boosting. If user wants comparison or multiple models, include all 3"],
+    "is_comparison": true or false,
+    "apply_hyperparameter_tuning": true or false
+  }},
+  "report_revision_notes": "Specific instructions on what needs to be revised/added in the Markdown report"
+}}"""
+
+
+def run_revision(revision_request: str, previous_result: dict) -> dict:
+    """Uses GenAI LLM to understand revision intent, parameters, and actions dynamically."""
+    llm = get_llm()
+    topic = previous_result.get("topic", "machine learning")
+    metrics = previous_result.get("training_metrics", {})
+    accuracy = previous_result.get("accuracy", 0.0)
+    cv_accuracy = metrics.get("cv_accuracy_mean", 0.0)
+    dataset = metrics.get("dataset", "N/A")
+    model_type = metrics.get("model_type", "random_forest")
+
+    prompt = REVISION_GENAI_PROMPT.format(
+        topic=topic,
+        model_type=model_type,
+        accuracy=accuracy,
+        cv_accuracy=cv_accuracy,
+        dataset=dataset,
+        revision_request=revision_request,
+    )
+
+    response = llm.invoke([HumanMessage(content=prompt)])
+    decision = _parse_llm_json(response.content)
+
+    action = decision.get("action", "CHAT_ONLY").upper()
+    print(f"[GENAI REVISION] Action: {action} | Reason: {decision.get('reasoning')}")
+
+    if action == "CHAT_ONLY":
+        answer = decision.get("chat_answer")
+        if not answer:
+            answer = f"Terkait riset '{topic}': saat ini model yang digunakan adalah {model_type} dengan akurasi {accuracy:.2%}."
+        result = dict(previous_result)
+        result["phase"] = "chat"
+        result["messages"] = previous_result.get("messages", []) + [AIMessage(content=answer)]
+        return result
+
+    elif action == "REPORT_ONLY":
+        notes = decision.get("report_revision_notes", revision_request)
+        papers = previous_result.get("papers", [])
+        datasets = previous_result.get("datasets", [])
+        extra_notes = (
+            f"REVISION INSTRUCTIONS: {notes}\n\n"
+            "Autonomous multi-agent pipeline completed successfully."
+        )
+        raw = generate_research_report.invoke(
+            {
+                "topic": topic,
+                "papers_json": json.dumps(papers),
+                "datasets_json": json.dumps(datasets),
+                "training_metrics_json": json.dumps(metrics),
+                "extra_notes": extra_notes,
+            }
+        )
+        payload = json.loads(raw)
+        report = payload.get("full_report", raw)
+        result = dict(previous_result)
+        result["report"] = report
+        result["phase"] = "revised_report"
+        result["messages"] = previous_result.get("messages", []) + [
+            AIMessage(content=f"Report berhasil diperbarui berdasarkan permintaan: {revision_request}")
+        ]
+        return result
+
+    elif action == "RETRAIN":
+        retrain_cfg = decision.get("retrain_config", {})
+        models_to_train = retrain_cfg.get("models_to_train", ["gradient_boosting", "svm", "random_forest"])
+        is_comparison = retrain_cfg.get("is_comparison", len(models_to_train) > 1)
+        apply_tuning = retrain_cfg.get("apply_hyperparameter_tuning", False)
+
+        # Make sure models_to_train is not empty and valid
+        valid_models = [m for m in models_to_train if m in ("random_forest", "svm", "gradient_boosting")]
+        if not valid_models:
+            valid_models = ["gradient_boosting", "random_forest"]
+
+        all_metrics = []
+        for m_name in valid_models:
+            hyperparams = ""
+            if apply_tuning:
+                if m_name == "gradient_boosting":
+                    hyperparams = json.dumps({"clf__n_estimators": [100, 200], "clf__learning_rate": [0.05, 0.1]})
+                elif m_name == "svm":
+                    hyperparams = json.dumps({"clf__C": [0.5, 1, 2], "clf__kernel": ["rbf", "linear"]})
+                else:
+                    hyperparams = json.dumps({"clf__n_estimators": [100, 200], "clf__max_depth": [None, 10]})
+
+            print(f"[GENAI RETRAIN] Training model: {m_name} (tuning={apply_tuning})...")
+            m_res = run_training(
+                task_description=f"Retraining {m_name} for {topic}",
+                dataset_topic=topic,
+                model_type=m_name,
+                hyperparams_json=hyperparams,
+            )
+            all_metrics.append(m_res)
+
+        best = max(all_metrics, key=lambda x: x["test_accuracy"])
+        
+        if is_comparison or len(all_metrics) > 1:
+            comparison_lines = ["| Model | Test Accuracy | CV Accuracy | Best Params |",
+                                "|-------|--------------|-------------|-------------|"]
+            for m in all_metrics:
+                marker = " ⭐" if m["model_type"] == best["model_type"] else ""
+                comparison_lines.append(
+                    f"| `{m['model_type']}`{marker} | **{m['test_accuracy']:.2%}** | {m['cv_accuracy_mean']:.2%} | `{json.dumps(m['best_params'])}` |"
+                )
+            comparison_table = "\n".join(comparison_lines)
+            
+            best_metrics = dict(best)
+            best_metrics["model_comparison"] = all_metrics
+            
+            notes = decision.get("report_revision_notes", "")
+            extra_notes = (
+                f"REVISION: Model comparison requested: {revision_request}\n\n"
+                f"## Model Comparison & Benchmark\n\n{comparison_table}\n\n"
+                f"**Selected Best Model: `{best['model_type']}` with {best['test_accuracy']:.2%} test accuracy.**\n\n"
+                f"{notes}\n\n"
+                "Autonomous multi-agent pipeline completed successfully."
+            )
+            
+            summary_parts = [f"{'⭐ ' if m['model_type'] == best['model_type'] else ''}{m['model_type']}: {m['test_accuracy']:.2%}" for m in all_metrics]
+            chat_msg = f"Perbandingan {len(all_metrics)} model selesai:\n" + "\n".join(summary_parts) + f"\nModel terbaik: {best['model_type']} ({best['test_accuracy']:.2%})"
+        else:
+            best_metrics = best
+            notes = decision.get("report_revision_notes", "")
+            extra_notes = (
+                f"REVISION: Retrained with `{best['model_type']}`: {revision_request}\n\n"
+                f"{notes}\n\n"
+                "Autonomous multi-agent pipeline completed successfully."
+            )
+            chat_msg = f"Model berhasil dilatih ulang menggunakan {best['model_type']} (Akurasi: {best['test_accuracy']:.2%})."
+
+        papers = previous_result.get("papers", [])
+        datasets = previous_result.get("datasets", [])
+
+        raw = generate_research_report.invoke(
+            {
+                "topic": topic,
+                "papers_json": json.dumps(papers),
+                "datasets_json": json.dumps(datasets),
+                "training_metrics_json": json.dumps(best_metrics),
+                "extra_notes": extra_notes,
+            }
+        )
+        payload = json.loads(raw)
+        report = payload.get("full_report", raw)
+
+        result = dict(previous_result)
+        result["training_metrics"] = best_metrics
+        result["accuracy"] = best["test_accuracy"]
+        result["report"] = report
+        result["phase"] = "revised_retrain"
+        result["messages"] = previous_result.get("messages", []) + [AIMessage(content=chat_msg)]
+        return result
+
+    else:
+        # RESEARCH_AGAIN
+        print(f"[GENAI REVISION] Full restart for topic: {topic}")
+        return run_research(topic)

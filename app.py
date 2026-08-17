@@ -1,4 +1,5 @@
 import os
+import uuid
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
@@ -7,7 +8,7 @@ from pydantic import BaseModel, Field
 import uvicorn
 from dotenv import load_dotenv
 
-from agent import run_research
+from agent import run_lab, run_revision
 from config import OUTPUT_DIR
 from fastapi.middleware.cors import CORSMiddleware
 load_dotenv()
@@ -21,6 +22,11 @@ app = FastAPI(
     version="1.1.0",
 )
 
+# ---------------------------------------------------------------------------
+# In-memory session store (stores previous research results by session_id)
+# ---------------------------------------------------------------------------
+_sessions: dict[str, dict[str, Any]] = {}
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -30,6 +36,11 @@ app.add_middleware(
 
 class LabRequest(BaseModel):
     topic: str = Field(..., min_length=3, example="wine quality classification")
+
+
+class ReviseRequest(BaseModel):
+    revision: str = Field(..., min_length=3, example="perbaiki bagian conclusion")
+    session_id: str = Field(..., min_length=1)
 
 
 class LabResponse(BaseModel):
@@ -42,7 +53,8 @@ class LabResponse(BaseModel):
     training_metrics: dict[str, Any]
     papers_count: int
     datasets_count: int
-    papers: list[Any]       # ← tambah
+    session_id: str
+    papers: list[Any]
     datasets: list[Any]
     report: str
     final_message: str
@@ -77,14 +89,23 @@ def health():
 @app.post("/run_lab", response_model=LabResponse)
 async def handle_research(request: LabRequest):
     try:
-        result = run_research(request.topic)
+        # Sanitize topic: collapse newlines/extra whitespace into single spaces
+        topic = " ".join(request.topic.strip().splitlines()).strip()
+        result = run_lab(topic)
 
         messages = result.get("messages", [])
         final_message = messages[-1].content if messages else "Pipeline completed."
 
+        # Only create session for actual research results (not chat)
+        if result.get("phase") == "chat":
+            session_id = ""
+        else:
+            session_id = str(uuid.uuid4())
+            _sessions[session_id] = result
+
         return LabResponse(
-            status="success" if result.get("report") else "partial",
-            topic=result["topic"],
+            status="chat" if result.get("phase") == "chat" else ("success" if result.get("report") else "partial"),
+            topic=result.get("topic", topic),
             phase=result.get("phase", "unknown"),
             accuracy=result.get("accuracy", 0.0),
             dataset_found=result.get("dataset_found", False),
@@ -92,7 +113,47 @@ async def handle_research(request: LabRequest):
             training_metrics=result.get("training_metrics", {}),
             papers_count=len(result.get("papers", [])),
             datasets_count=len(result.get("datasets", [])),
-            papers=result.get("papers", []),        # ← tambah
+            session_id=session_id,
+            papers=result.get("papers", []),
+            datasets=result.get("datasets", []),
+            report=result.get("report", ""),
+            final_message=final_message,
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e)) from e
+
+
+@app.post("/revise", response_model=LabResponse)
+async def handle_revision(request: ReviseRequest):
+    """Revise existing research instead of starting a new pipeline."""
+    previous = _sessions.get(request.session_id)
+    if not previous:
+        raise HTTPException(
+            status_code=404,
+            detail="Session not found. Mulai riset baru terlebih dahulu.",
+        )
+
+    try:
+        result = run_revision(request.revision, previous)
+
+        # Update session with revised result
+        _sessions[request.session_id] = result
+
+        messages = result.get("messages", [])
+        final_message = messages[-1].content if messages else "Revision completed."
+
+        return LabResponse(
+            status="success" if result.get("report") else "partial",
+            topic=result.get("topic", previous.get("topic", "")),
+            phase=result.get("phase", "revised"),
+            accuracy=result.get("accuracy", 0.0),
+            dataset_found=result.get("dataset_found", False),
+            loop_count=result.get("loop_count", 0),
+            training_metrics=result.get("training_metrics", {}),
+            papers_count=len(result.get("papers", [])),
+            datasets_count=len(result.get("datasets", [])),
+            session_id=request.session_id,
+            papers=result.get("papers", []),
             datasets=result.get("datasets", []),
             report=result.get("report", ""),
             final_message=final_message,

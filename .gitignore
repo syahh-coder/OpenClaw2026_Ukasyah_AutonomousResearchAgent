@@ -14,6 +14,13 @@ venv/
 env/
 .venv/
 clawenv/
+agentEnv/
+
+# Client-side (separate repository)
+OpenClaw2026_Ukasyah_Client-side/
+
+# Outputs
+outputs/*.md
 
 # IDE & Editor
 .vscode/
@@ -24,9 +31,6 @@ clawenv/
 # OS Metadata
 .DS_Store
 Thumbs.db
-
+test.py
 
 .langgraph_api/
-venv/
-__pycache__/
-.env

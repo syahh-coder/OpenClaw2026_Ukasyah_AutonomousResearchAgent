@@ -1,4 +1,5 @@
 import json
+import re
 from datetime import datetime
 from pathlib import Path
 
@@ -112,7 +113,9 @@ def generate_research_report(
     metrics = json.loads(training_metrics_json) if training_metrics_json else {}
 
     report = _build_markdown_report(topic, papers, datasets, metrics, extra_notes)
-    output_path = OUTPUT_DIR / f"report_{topic.replace(' ', '_')[:50]}.md"
+    # Sanitize topic for use in filename (remove newlines, special chars)
+    safe_name = re.sub(r'[\n\r\t/\\:*?"<>|]', '_', topic).replace(' ', '_')[:50]
+    output_path = OUTPUT_DIR / f"report_{safe_name}.md"
     output_path.write_text(report, encoding="utf-8")
 
     return json.dumps(
