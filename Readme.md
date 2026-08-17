@@ -30,14 +30,6 @@ Sistem ini mampu:
 
 ---
 
-# 🌐 Live Demo
-
-Untuk evaluasi cepat tanpa instalasi lokal:
-
-👉 **http://43.129.50.223:3000/**
-
----
-
 # ✨ Main Features
 
 ## 🧠 Multi-Agent Orchestration
@@ -112,7 +104,6 @@ AutoResearch.ai hadir untuk membantu mempercepat seluruh proses tersebut menggun
 | Frontend | React.js + Vite |
 | Styling | Tailwind CSS |
 | Language | Python & TypeScript |
-| Deployment | Ubuntu VM |
 | AI Model | Gemini API |
 | Search Engine | SerpAPI |
 
