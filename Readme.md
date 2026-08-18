@@ -6,7 +6,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Event-AgentHon_2026-blue?style=for-the-badge"/>
-  <img src="https://img.shields.io/badge/Status-Live_Ready-success?style=for-the-badge"/>
+  <img src="https://img.shields.io/badge/Status-Live-success?style=for-the-badge"/>
 </p>
 
 <p align="center">
@@ -14,6 +14,10 @@
   <img src="https://img.shields.io/badge/Node.js-v20+-green?style=flat"/>
   <img src="https://img.shields.io/badge/Framework-LangGraph-orange?style=flat"/>
   <img src="https://img.shields.io/badge/Frontend-React.js-cyan?style=flat"/>
+</p>
+
+<p align="center">
+  🔗 <b>Live Demo:</b> <a href="https://ai.ukasyah.web.id">https://ai.ukasyah.web.id</a>
 </p>
 
 ---
@@ -43,7 +47,7 @@ Agent dapat:
 
 ## 📊 Dataset & Code Discovery
 Sistem dapat:
-- mencari dataset relevan,
+- mencari dataset relevan (via Kaggle API),
 - membuat draft kode machine learning,
 - mendukung Deep Learning & Transfer Learning.
 
@@ -81,6 +85,7 @@ Menghasilkan draft proposal atau paper penelitian berdasarkan hasil eksplorasi a
 - Membuat draft paper/proposal
 - Menghasilkan laporan Markdown/LaTeX
 - Merangkum hasil eksperimen
+
 ---
 
 # 🎯 Problem Statement
@@ -106,6 +111,7 @@ AutoResearch.ai hadir untuk membantu mempercepat seluruh proses tersebut menggun
 | Language | Python & TypeScript |
 | AI Model | Gemini API |
 | Search Engine | SerpAPI |
+| Deployment | Cloudflare Tunnel (Ingress) + Uvicorn + Python http.server |
 
 ---
 
@@ -121,7 +127,7 @@ Pastikan sistem Anda telah memiliki:
 
 ---
 
-# ⚡ Quick Start
+# ⚡ Quick Start (Local Development)
 
 ## 1️⃣ Backend Setup
 
@@ -150,11 +156,9 @@ source venv/bin/activate
 pip install -r requirements.txt
 ```
 
----
+### 🔑 Backend Environment Variables
 
-## 🔑 Backend Environment Variables
-
-Buat file `.env`
+Copy `.env.example` jadi `.env`, lalu isi:
 
 ```env
 GOOGLE_API_KEY=your_google_ai_studio_key_here
@@ -163,29 +167,18 @@ KAGGLE_USERNAME=your_kaggle_username_here
 KAGGLE_KEY=your_kaggle_api_key_here
 ```
 
----
-
-## ▶️ Run Backend
+### ▶️ Run Backend
 
 ```bash
 python app.py
 ```
 
-Backend berjalan di:
-
-```text
-http://localhost:5000
-```
-
-Swagger API Documentation:
-
-```text
-http://localhost:5000/docs
-```
+Backend berjalan di: `http://localhost:5000`
+Swagger API Docs: `http://localhost:5000/docs`
 
 ---
 
-# 2️⃣ Frontend Setup
+## 2️⃣ Frontend Setup
 
 Repository:
 https://github.com/syahh-coder/OpenClaw2026_Ukasyah_Client-side
@@ -201,19 +194,13 @@ cd OpenClaw2026_Ukasyah_Client-side
 npm install
 ```
 
----
-
-## 🔑 Frontend Environment Variables
-
-Buat file `.env`
+### 🔑 Frontend Environment Variables
 
 ```env
 VITE_API_BASE_URL=http://localhost:5000
 ```
 
----
-
-## ▶️ Run Frontend
+### ▶️ Run Frontend
 
 ```bash
 # Build project
@@ -223,11 +210,23 @@ npm run build
 npx serve -s dist -l 3000
 ```
 
-Frontend berjalan di:
+Frontend berjalan di: `http://localhost:3000`
 
-```text
-http://localhost:3000
+---
+
+# 🚀 Production Deployment
+
+Project ini live di **https://ai.ukasyah.web.id**, di-host langsung di laptop lama (home server) — **tanpa Nginx/Apache** dan tanpa expose port publik.
+
+**Arsitektur singkat:**
+
 ```
+User Browser → Cloudflare Edge → Cloudflare Tunnel → Frontend (localhost:3000) & Backend (localhost:5000)
+```
+
+Cloudflare Tunnel bertindak sebagai *ingress controller*: dia yang urus routing per-path (`/api/*` → backend, sisanya → frontend) sekaligus kasih HTTPS otomatis. Frontend di-serve pakai `python3 -m http.server`, backend jalan via `uvicorn`. Kombinasi ini dipilih karena lebih ringan buat hardware bekas dibanding setup Nginx + SSL manual, dan trafik ga langsung ke-expose ke internet (proteksi tambahan dari edge Cloudflare).
+
+👉 Buat coba langsung, cukup buka **https://ai.ukasyah.web.id**.
 
 ---
 
